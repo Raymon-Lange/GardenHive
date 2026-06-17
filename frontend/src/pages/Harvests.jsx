@@ -38,6 +38,12 @@ export default function Harvests() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { currentGardenId, gardens } = useGarden();
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
   const currentGarden = gardens.find((g) => g._id === currentGardenId);
   const { data: plants = [] } = usePlants();
   const { data: beds = [] } = useBeds(currentGardenId);
@@ -49,11 +55,6 @@ export default function Harvests() {
   const displayed = search
     ? harvests.filter((h) => (h.plantId?.name ?? '').toLowerCase().includes(search.toLowerCase()))
     : harvests;
-
-  const [importOpen, setImportOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
 
   const [form, setForm] = useState({
     plantId: '',
