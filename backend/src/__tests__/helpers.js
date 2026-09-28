@@ -17,7 +17,10 @@ const GardenAccess = require('../models/GardenAccess');
 // ── DB Lifecycle ──────────────────────────────────────────────────────────────
 
 async function connectDB() {
-  await mongoose.connect(process.env.MONGO_URI);
+  // Fail fast if the connection can't be established: time out server selection
+  // and don't queue queries waiting for a connection that will never open
+  mongoose.set('bufferCommands', false);
+  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
 }
 
 async function disconnectDB() {
