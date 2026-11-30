@@ -47,11 +47,11 @@ export default function Landing() {
         <meta property="og:title" content="Square Foot Garden Planner &amp; Harvest Tracker | GardenHive" />
         <meta property="og:description" content="Plan your square foot garden beds, log every harvest, and track your yields season after season. Free garden planner included — no account needed." />
         <meta property="og:type" content="website" />
-        <meta property="og:url" content="https://fire-hive.com/" />
+        <meta property="og:url" content="https://www.garden-hive.com/" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Square Foot Garden Planner &amp; Harvest Tracker | GardenHive" />
         <meta name="twitter:description" content="Plan your square foot garden beds, log every harvest, and track your yields season after season. Free garden planner included — no account needed." />
-        <link rel="canonical" href="https://fire-hive.com/" />
+        <link rel="canonical" href="https://www.garden-hive.com/" />
       </Helmet>
       {/* Nav */}
       <header className="flex items-center justify-between px-8 py-5 max-w-5xl mx-auto">

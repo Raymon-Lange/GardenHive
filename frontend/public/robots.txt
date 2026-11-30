@@ -29,4 +29,4 @@ Disallow: /
 User-agent: meta-externalagent
 Disallow: /
 
-Sitemap: https://fire-hive.com/sitemap.xml
+Sitemap: https://www.garden-hive.com/sitemap.xml
