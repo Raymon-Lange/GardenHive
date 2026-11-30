@@ -381,11 +381,11 @@ export default function StandardGuestPlanner() {
         <meta property="og:title" content="Free Garden Bed Planner — Design Your Vegetable Garden Online | GardenHive" />
         <meta property="og:description" content="Plan your vegetable garden beds online for free. Build square foot garden grids, assign plants to every cell, and download a printable PDF — no account required." />
         <meta property="og:type" content="website" />
-        <meta property="og:url" content="https://fire-hive.com/planner" />
+        <meta property="og:url" content="https://www.garden-hive.com/planner" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Free Garden Bed Planner — Design Your Vegetable Garden Online | GardenHive" />
         <meta name="twitter:description" content="Plan your vegetable garden beds online for free. Build square foot garden grids, assign plants to every cell, and download a printable PDF — no account required." />
-        <link rel="canonical" href="https://fire-hive.com/planner" />
+        <link rel="canonical" href="https://www.garden-hive.com/planner" />
       </Helmet>
 
       {/* Storage unavailable warning */}
