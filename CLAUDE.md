@@ -100,6 +100,7 @@ The E2E suite needs a fixture user. On first run it will be created automaticall
 | View backend logs | `docker compose -f docker-compose.yml -f docker-compose.dev.yml logs -f backend` |
 | Restart backend only | `docker compose -f docker-compose.yml -f docker-compose.dev.yml restart backend` |
 | Re-seed data | `docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend npm run seed:all` |
+| Monthly maintenance (deps, images, tests, audit, prod health) | `./scripts/maintenance.sh` (`--check` = report only) |
 | Stop everything | `docker compose -f docker-compose.yml -f docker-compose.dev.yml down` |
 | Rebuild after code changes | `docker compose -f docker-compose.yml -f docker-compose.dev.yml build && docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d` |
 
