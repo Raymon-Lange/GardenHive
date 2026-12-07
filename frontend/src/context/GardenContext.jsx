@@ -12,7 +12,9 @@ export function GardenProvider({ children }) {
   // ── Shared garden state (helper/owner viewing another owner's garden) ──────
   const [activeGarden, setActiveGardenState] = useState(null); // null = own garden
   const [sharedGardens, setSharedGardens] = useState([]);
-  const [loading, setLoading] = useState(!!user);
+  // Loading until the garden lists for the current user have been fetched
+  const [loadedUserId, setLoadedUserId] = useState(null);
+  const loading = !!user && loadedUserId !== user.id;
 
   // ── Own garden state (owner) ──────────────────────────────────────────────
   const [gardens, setGardens] = useState([]);
@@ -24,7 +26,6 @@ export function GardenProvider({ children }) {
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
 
     const sharedPromise = api.get('/access/shared')
       .then((r) => {
@@ -49,7 +50,7 @@ export function GardenProvider({ children }) {
         .catch(() => {})
       : Promise.resolve();
 
-    Promise.all([sharedPromise, gardensPromise]).finally(() => setLoading(false));
+    Promise.all([sharedPromise, gardensPromise]).finally(() => setLoadedUserId(user.id));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 

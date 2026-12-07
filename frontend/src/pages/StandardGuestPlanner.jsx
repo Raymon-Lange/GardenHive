@@ -232,17 +232,16 @@ function CellEditorModal({ bed, onClose, onUpdateCells }) {
 export default function StandardGuestPlanner() {
   const navigate      = useNavigate();
   const printViewRef  = useRef(null);
-  const storageAvailable = useRef(null);
 
-  const [garden, setGarden] = useState(() => {
+  // Load once and probe that storage is writable (loadGarden() returns null when
+  // localStorage is unavailable; saveGarden() returns false when writes fail).
+  const [initial] = useState(() => {
     const g = loadGarden();
-    if (g === null) {
-      storageAvailable.current = false;
-      return { ...DEFAULT_GARDEN };
-    }
-    storageAvailable.current = true;
-    return g;
+    const loaded = g ?? { ...DEFAULT_GARDEN };
+    return { garden: loaded, storageAvailable: g !== null && saveGarden(loaded) };
   });
+  const storageAvailable = initial.storageAvailable;
+  const [garden, setGarden] = useState(initial.garden);
 
   const [addForm, setAddForm]       = useState({ name: '', rows: 2, cols: 4 });
   const [addError, setAddError]     = useState('');
@@ -254,11 +253,8 @@ export default function StandardGuestPlanner() {
 
   // Auto-save on every change
   useEffect(() => {
-    if (storageAvailable.current !== false) {
-      const ok = saveGarden(garden);
-      if (!ok) storageAvailable.current = false;
-    }
-  }, [garden]);
+    if (storageAvailable) saveGarden(garden);
+  }, [garden, storageAvailable]);
 
   // ── Dimension editing ─────────────────────────────────────────────────────
   function handleDimSave(e) {
@@ -389,7 +385,7 @@ export default function StandardGuestPlanner() {
       </Helmet>
 
       {/* Storage unavailable warning */}
-      {storageAvailable.current === false && (
+      {!storageAvailable && (
         <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 mb-4 text-sm text-amber-800">
           <AlertTriangle size={15} />
           Your browser storage is unavailable — your plan cannot be saved between sessions.
