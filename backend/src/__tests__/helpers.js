@@ -17,7 +17,10 @@ const GardenAccess = require('../models/GardenAccess');
 // ── DB Lifecycle ──────────────────────────────────────────────────────────────
 
 async function connectDB() {
-  await mongoose.connect(process.env.MONGO_URI);
+  // MongoDB driver >= 7.6 loads `os` via dynamic import(), which Jest's VM sandbox
+  // rejects. The error is swallowed and the handshake is sent without client
+  // metadata, so the server refuses the connection. Passing `os` directly avoids it.
+  await mongoose.connect(process.env.MONGO_URI, { runtimeAdapters: { os: require('os') } });
 }
 
 async function disconnectDB() {
