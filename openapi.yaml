@@ -1,0 +1,1260 @@
+openapi: 3.0.3
+info:
+  title: GardenHive API
+  version: "1.0.0"
+  description: >
+    REST API for GardenHive. Hand-authored from the Express/Mongoose backend
+    source (backend/src/routes/*.js, backend/src/models/*.js) as a build aid
+    for API clients (notably the Flutter mobile companion app). This is a
+    snapshot, not a live contract — regenerate/update by hand when routes
+    change; there is no backend introspection tooling wired up yet.
+servers:
+  - url: http://localhost:5173/api
+    description: Local dev (via nginx, docker-compose.dev.yml). Use 10.0.2.2 instead
+      of localhost from the Android emulator; use the host LAN IP from a physical
+      device or iOS simulator/device.
+  - url: https://REPLACE_WITH_PRODUCTION_DOMAIN/api
+    description: Production (confirm actual domain before use)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+  - name: Gardens
+  - name: Beds
+  - name: Harvests
+  - name: Plants
+  - name: Access
+  - name: Admin
+
+paths:
+  # ───────────────────────────── Auth ─────────────────────────────
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 6 }
+                role: { type: string, enum: [owner, helper], default: owner }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user: { $ref: '#/components/schemas/AuthUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: Email already in use, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user: { $ref: '#/components/schemas/AuthUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the current user
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [Auth]
+      summary: Update display name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [Auth]
+      summary: Delete (owner, hard delete + cascade) or deactivate (helper) the account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        '200':
+          description: Account deleted/deactivated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /auth/me/password:
+    put:
+      tags: [Auth]
+      summary: Change password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, minLength: 6 }
+      responses:
+        '200':
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /auth/me/garden:
+    put:
+      tags: [Auth]
+      summary: Update legacy single-garden name/dimensions/recordByBed on the user
+        (superseded by /gardens for multi-garden accounts, but still live)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gardenName: { type: string, nullable: true }
+                gardenWidth: { type: integer, minimum: 1, nullable: true }
+                gardenHeight: { type: integer, minimum: 1, nullable: true }
+                recordByBed: { type: boolean }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /auth/me/active-garden:
+    put:
+      tags: [Auth]
+      summary: Switch the user's active garden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gardenId]
+              properties:
+                gardenId: { type: string }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /auth/me/hidden-plants:
+    post:
+      tags: [Auth]
+      summary: Toggle a plant in/out of the current user's hidden-plants list
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plantId]
+              properties:
+                plantId: { type: string }
+      responses:
+        '200':
+          description: Updated hidden list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hiddenPlants:
+                    type: array
+                    items: { type: string }
+
+  /auth/me/garden-image:
+    post:
+      tags: [Auth]
+      summary: Upload a garden image (replaces any existing image)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [Auth]
+      summary: Remove the garden image
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+
+  # ───────────────────────────── Gardens ─────────────────────────────
+  /gardens:
+    get:
+      tags: [Gardens]
+      summary: List all gardens owned by the current user
+      responses:
+        '200':
+          description: Gardens
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Garden' }
+    post:
+      tags: [Gardens]
+      summary: Create a new garden (blank, or cloned from an existing one)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                gardenWidth: { type: integer, minimum: 1, nullable: true }
+                gardenHeight: { type: integer, minimum: 1, nullable: true }
+                sourceGardenId:
+                  type: string
+                  nullable: true
+                  description: If set, clones dimensions + beds from this garden (must belong to the caller)
+      responses:
+        '201':
+          description: Garden created (also becomes the active garden)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Garden' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /gardens/import:
+    post:
+      tags: [Gardens]
+      summary: Create a garden with beds from a CSV upload (columns "Bed Name","Rows","Cols")
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, file]
+              properties:
+                name: { type: string }
+                file: { type: string, format: binary, description: "CSV (max 1MB)" }
+      responses:
+        '201':
+          description: Garden created from CSV
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  garden: { $ref: '#/components/schemas/Garden' }
+                  bedsCreated: { type: integer }
+                  errors:
+                    type: array
+                    items: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /gardens/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PathId'
+    put:
+      tags: [Gardens]
+      summary: Update a garden's name and/or dimensions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                gardenWidth: { type: integer, minimum: 1, nullable: true }
+                gardenHeight: { type: integer, minimum: 1, nullable: true }
+      responses:
+        '200':
+          description: Updated garden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Garden' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Gardens]
+      summary: Permanently delete a garden and its beds (cannot delete your only garden)
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────── Beds ─────────────────────────────
+  /beds:
+    get:
+      tags: [Beds]
+      summary: List beds in a garden
+      parameters:
+        - name: gardenId
+          in: query
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/OwnerId'
+      responses:
+        '200':
+          description: Beds (cells.plantId populated with name/emoji/category)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GardenBed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Beds]
+      summary: Create a bed (garden owner only)
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, rows, cols, gardenId]
+              properties:
+                name: { type: string }
+                rows: { type: integer, minimum: 1, maximum: 50 }
+                cols: { type: integer, minimum: 1, maximum: 50 }
+                gardenId: { type: string }
+      responses:
+        '201':
+          description: Bed created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenBed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /beds/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PathId'
+      - $ref: '#/components/parameters/OwnerId'
+    get:
+      tags: [Beds]
+      summary: Get a single bed
+      responses:
+        '200':
+          description: Bed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenBed' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Beds]
+      summary: Update a bed's name and/or map position (owner only). Send mapRow/mapCol
+        both null to unplace; both non-negative integers to place (validated against
+        garden bounds and overlap with other beds).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                mapRow: { type: integer, minimum: 0, nullable: true }
+                mapCol: { type: integer, minimum: 0, nullable: true }
+      responses:
+        '200':
+          description: Updated bed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenBed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Bed position overlaps an existing bed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [Beds]
+      summary: Delete a bed (owner only)
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /beds/{id}/cells:
+    parameters:
+      - $ref: '#/components/parameters/PathId'
+      - $ref: '#/components/parameters/OwnerId'
+    put:
+      tags: [Beds]
+      summary: Set (or clear, if plantId is null) a single cell's plant assignment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [row, col]
+              properties:
+                row: { type: integer }
+                col: { type: integer }
+                plantId: { type: string, nullable: true }
+                quantity: { type: integer, default: 1 }
+      responses:
+        '200':
+          description: Updated bed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenBed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Beds]
+      summary: Clear all plant assignments in a bed (requires owner-level access)
+      responses:
+        '200':
+          description: Updated bed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenBed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────── Harvests ─────────────────────────────
+  /harvests:
+    get:
+      tags: [Harvests]
+      summary: List harvest records
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+        - name: season
+          in: query
+          schema: { type: string }
+          description: e.g. "Spring 2026"
+        - name: plantId
+          in: query
+          schema: { type: string }
+        - name: startDate
+          in: query
+          schema: { type: string, format: date-time }
+        - name: endDate
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 200 }
+      responses:
+        '200':
+          description: Harvests (plantId, bedId, loggedById populated)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Harvest' }
+    post:
+      tags: [Harvests]
+      summary: Log a harvest
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plantId, quantity, unit]
+              properties:
+                plantId: { type: string }
+                bedId: { type: string, nullable: true }
+                quantity: { type: number, minimum: 0 }
+                unit: { type: string, enum: [lbs, oz, kg, g, count] }
+                harvestedAt: { type: string, format: date-time }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Harvest logged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Harvest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /harvests/{id}:
+    delete:
+      tags: [Harvests]
+      summary: Delete a harvest record
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - $ref: '#/components/parameters/OwnerId'
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /harvests/bulk:
+    post:
+      tags: [Harvests]
+      summary: Create multiple harvest records at once (e.g. after CSV import review). All
+        rows are recorded with unit "oz". Max 500 rows.
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [plantId, harvestedAt, quantity]
+                    properties:
+                      plantId: { type: string }
+                      harvestedAt: { type: string, format: date-time }
+                      quantity: { type: number, minimum: 0, exclusiveMinimum: true }
+      responses:
+        '201':
+          description: Bulk import result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer }
+                  harvests:
+                    type: array
+                    items: { $ref: '#/components/schemas/Harvest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /harvests/import:
+    post:
+      tags: [Harvests]
+      summary: Parse and validate a harvest CSV (columns "Plant Name","Date","Quantity (oz)")
+        against the plant library. Returns a match/unmatch preview — no DB writes. Feed the
+        "matched" rows (plus manually resolved "unmatched" rows) into POST /harvests/bulk.
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "CSV (max 1MB)" }
+      responses:
+        '200':
+          description: Import preview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalRows: { type: integer }
+                  matched:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        row: { type: integer }
+                        plantId: { type: string }
+                        plantName: { type: string }
+                        plantEmoji: { type: string }
+                        date: { type: string, format: date-time }
+                        quantity: { type: number }
+                  unmatched:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        row: { type: integer }
+                        rawName: { type: string }
+                        date: { type: string, format: date-time }
+                        quantity: { type: number }
+                        suggestion:
+                          type: object
+                          nullable: true
+                          properties:
+                            plantId: { type: string }
+                            plantName: { type: string }
+                            plantEmoji: { type: string }
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        row: { type: integer }
+                        field: { type: string }
+                        message: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /harvests/template:
+    get:
+      tags: [Harvests]
+      summary: Download the harvest CSV import template
+      responses:
+        '200':
+          description: CSV file
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /harvests/totals:
+    get:
+      tags: [Harvests]
+      summary: Aggregate harvest totals by plant/season/unit
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+        - name: season
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Totals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    plantId: { type: string }
+                    season: { type: string }
+                    unit: { type: string }
+                    plantName: { type: string }
+                    plantEmoji: { type: string }
+                    plantCategory: { type: string }
+                    total: { type: number }
+                    count: { type: integer }
+
+  /harvests/yoy:
+    get:
+      tags: [Harvests]
+      summary: Year-over-year monthly harvest totals (ounces), optionally filtered to one plant
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+        - name: plantId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Year-over-year data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  years:
+                    type: array
+                    items: { type: string }
+                  data:
+                    type: array
+                    description: One row per month; each row also has "<year>_oz" and "<year>_count" keys per present year
+                    items:
+                      type: object
+                      properties:
+                        month: { type: string }
+                      additionalProperties: true
+
+  /harvests/weekly:
+    get:
+      tags: [Harvests]
+      summary: Weekly harvest totals (ounces) for a given year, trimmed to the last non-zero week
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+        - name: year
+          in: query
+          schema: { type: integer }
+        - name: plantId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Weekly totals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    week: { type: string, example: "Wk 24" }
+                    oz: { type: number }
+                    count: { type: integer }
+
+  /harvests/years:
+    get:
+      tags: [Harvests]
+      summary: List distinct years with harvest data, descending
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+      responses:
+        '200':
+          description: Years
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: integer }
+
+  /harvests/monthly:
+    get:
+      tags: [Harvests]
+      summary: Trailing 12-month harvest totals (ounces)
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+      responses:
+        '200':
+          description: Monthly totals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    month: { type: string, example: "Jun 25" }
+                    totalOz: { type: number }
+                    entries: { type: integer }
+
+  # ───────────────────────────── Plants ─────────────────────────────
+  /plants/public:
+    get:
+      tags: [Plants]
+      summary: List system plants (no auth required)
+      security: []
+      responses:
+        '200':
+          description: System plants
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Plant' }
+
+  /plants:
+    get:
+      tags: [Plants]
+      summary: List system plants + the effective owner's custom plants
+      parameters:
+        - $ref: '#/components/parameters/OwnerId'
+        - name: showAll
+          in: query
+          schema: { type: boolean }
+          description: Include the caller's hidden plants, annotated with a "hidden" boolean (for admin/manage views)
+        - name: category
+          in: query
+          schema: { type: string, enum: [vegetable, fruit, herb, flower] }
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Plants
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Plant' }
+    post:
+      tags: [Plants]
+      summary: Create a custom plant (owned by the caller)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlantInput' }
+      responses:
+        '201':
+          description: Plant created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plant' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /plants/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PathId'
+    get:
+      tags: [Plants]
+      summary: Get a plant
+      responses:
+        '200':
+          description: Plant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plant' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Plants]
+      summary: Update a custom plant (must be owned by the caller; system plants cannot be edited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlantInput' }
+      responses:
+        '200':
+          description: Updated plant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plant' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Plants]
+      summary: Delete a custom plant (must be owned by the caller, unused in any bed/harvest)
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────── Access ─────────────────────────────
+  /access:
+    get:
+      tags: [Access]
+      summary: List access grants the current user owns (people they've invited)
+      responses:
+        '200':
+          description: Grants
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GardenAccess' }
+    post:
+      tags: [Access]
+      summary: Invite someone (by email) to access the caller's garden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, permission]
+              properties:
+                email: { type: string, format: email }
+                permission: { type: string, enum: [analytics, harvests_analytics, full] }
+      responses:
+        '201':
+          description: Grant created (status "active" if the invitee already has an account, else "pending")
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenAccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: This person already has access, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /access/shared:
+    get:
+      tags: [Access]
+      summary: Gardens shared with the current user (as a helper), grouped by owner
+      responses:
+        '200':
+          description: Shared garden groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    ownerId: { type: string }
+                    ownerName: { type: string }
+                    ownerEmail: { type: string }
+                    gardenName: { type: string, nullable: true }
+                    gardenImage: { type: string, nullable: true }
+                    activeGardenId: { type: string, nullable: true }
+                    gardens:
+                      type: array
+                      items: { $ref: '#/components/schemas/Garden' }
+                    permission: { type: string, enum: [analytics, harvests_analytics, full] }
+
+  /access/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PathId'
+    put:
+      tags: [Access]
+      summary: Update a grant's permission level
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permission]
+              properties:
+                permission: { type: string, enum: [analytics, harvests_analytics, full] }
+      responses:
+        '200':
+          description: Updated grant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GardenAccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Access]
+      summary: Revoke a grant
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { message: { type: string } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────── Admin ─────────────────────────────
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: Site-wide totals (super-admin only)
+      responses:
+        '200':
+          description: Stats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalUsers: { type: integer }
+                  totalGardens: { type: integer }
+                  totalHarvests: { type: integer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: List all users with bed/harvest counts (super-admin only)
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    _id: { type: string }
+                    name: { type: string }
+                    email: { type: string }
+                    createdAt: { type: string, format: date-time }
+                    lastLoginAt: { type: string, format: date-time, nullable: true }
+                    bedCount: { type: integer }
+                    harvestCount: { type: integer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Obtain via POST /auth/login or /auth/register. Send as
+        "Authorization: Bearer <token>". Tokens expire after 7 days server-side;
+        there is no refresh endpoint — a 401 means the client must send the user
+        back to login.
+
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    OwnerId:
+      name: ownerId
+      in: query
+      schema: { type: string }
+      description: >
+        Act on behalf of another user's garden (helper access). Defaults to the
+        caller's own id. Requires an active GardenAccess grant at or above the
+        route's minimum permission level; the caller's own id always passes.
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing/invalid token, or account inactive
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Authenticated but not permitted
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+
+    AuthUser:
+      description: The user shape returned by all /auth/* endpoints (not the raw Mongoose document — passwordHash is never included)
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [owner, helper] }
+        isSuperAdmin: { type: boolean }
+        gardenName: { type: string, nullable: true }
+        gardenImage: { type: string, nullable: true }
+        gardenWidth: { type: integer, nullable: true }
+        gardenHeight: { type: integer, nullable: true }
+        recordByBed: { type: boolean }
+        activeGardenId: { type: string, nullable: true }
+
+    Garden:
+      type: object
+      properties:
+        _id: { type: string }
+        userId: { type: string }
+        name: { type: string }
+        gardenWidth: { type: integer, nullable: true }
+        gardenHeight: { type: integer, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Cell:
+      type: object
+      properties:
+        row: { type: integer }
+        col: { type: integer }
+        plantId:
+          description: Nullable. Plain id string on write; populated to a partial Plant object ({_id, name, emoji, category[, perSqFt]}) on read
+          oneOf:
+            - type: string
+            - $ref: '#/components/schemas/PlantRef'
+        quantity: { type: integer, default: 1 }
+
+    GardenBed:
+      type: object
+      properties:
+        _id: { type: string }
+        userId: { type: string }
+        gardenId: { type: string }
+        name: { type: string }
+        rows: { type: integer, minimum: 1, maximum: 50 }
+        cols: { type: integer, minimum: 1, maximum: 50 }
+        cells:
+          type: array
+          items: { $ref: '#/components/schemas/Cell' }
+        mapRow: { type: integer, nullable: true }
+        mapCol: { type: integer, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PlantRef:
+      description: Partial Plant returned when populated inside a Cell or Harvest
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        emoji: { type: string }
+        category: { type: string, enum: [vegetable, fruit, herb, flower] }
+        perSqFt: { type: number }
+
+    Plant:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        category: { type: string, enum: [vegetable, fruit, herb, flower], default: vegetable }
+        perSqFt: { type: number, default: 1 }
+        daysToHarvest: { type: integer, nullable: true }
+        daysToGermination: { type: integer, nullable: true }
+        spacingIn: { type: number, nullable: true }
+        depthIn: { type: number, nullable: true }
+        description: { type: string, nullable: true }
+        emoji: { type: string, default: "🌱" }
+        ownerId:
+          type: string
+          nullable: true
+          description: null = system plant, otherwise the id of the user who created it
+        hidden:
+          type: boolean
+          description: Only present when GET /plants was called with showAll=true
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PlantInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        category: { type: string, enum: [vegetable, fruit, herb, flower] }
+        emoji: { type: string }
+        description: { type: string }
+        perSqFt: { type: number }
+        daysToHarvest: { type: integer }
+        daysToGermination: { type: integer }
+        spacingIn: { type: number }
+        depthIn: { type: number }
+
+    Harvest:
+      type: object
+      properties:
+        _id: { type: string }
+        userId: { type: string }
+        plantId:
+          description: Plain id string on write; populated to {_id, name, emoji, category} on read
+          oneOf:
+            - type: string
+            - $ref: '#/components/schemas/PlantRef'
+        bedId:
+          description: Nullable. Plain id string on write; populated to {_id, name} on read
+          oneOf:
+            - type: string
+            - type: object
+              properties: { _id: { type: string }, name: { type: string } }
+        quantity: { type: number, minimum: 0 }
+        unit: { type: string, enum: [lbs, oz, kg, g, count] }
+        loggedById:
+          description: Nullable. Plain id string on write; populated to {_id, name} on read
+          oneOf:
+            - type: string
+            - type: object
+              properties: { _id: { type: string }, name: { type: string } }
+        harvestedAt: { type: string, format: date-time }
+        season: { type: string, description: 'Auto-derived from harvestedAt, e.g. "Spring 2026"' }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    GardenAccess:
+      type: object
+      properties:
+        _id: { type: string }
+        ownerId: { type: string }
+        granteeEmail: { type: string, format: email }
+        granteeId: { type: string, nullable: true }
+        permission: { type: string, enum: [analytics, harvests_analytics, full] }
+        status: { type: string, enum: [pending, active] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
